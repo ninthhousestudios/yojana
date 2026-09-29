@@ -65,9 +65,8 @@ future one.
 
 ## (d) Conventions
 
-FCA convention lifecycle is managed via `sutra_conventions`. No promotions or
-deprecations recorded yet; first triage deferred (clone-noise already classified
-as advisory above).
+None. Sutra deleted FCA convention detection and `sutra_conventions` in
+sutra/518, before a first triage ran.
 
 ## Maintenance history
 
