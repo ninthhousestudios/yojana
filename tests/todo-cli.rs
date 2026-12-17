@@ -666,3 +666,82 @@ fn done_commit_refuses_to_clobber_unreadable_context_refs() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn task_edit_comment_appends_and_keeps_description() {
+    let db_path = unique_db();
+    {
+        let db = seed(&db_path);
+        db.create_project("tc", "TC", "", None, "test").unwrap();
+    }
+    let run = |args: &[&str]| {
+        let out = cli()
+            .args(args)
+            .env("YOJANA_DB_PATH", &db_path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run(&["todo", "tc", "a task", "-m", "original body"]);
+    run(&["task-edit", "tc/1", "-c", "first note"]);
+    run(&[
+        "task-edit",
+        "tc/1",
+        "--comment",
+        "second note",
+        "--title",
+        "renamed",
+    ]);
+
+    let db = seed(&db_path);
+    let task = db.get_task("tc/1").unwrap().unwrap();
+    assert_eq!(task.description, "original body");
+    assert_eq!(task.title, "renamed");
+    assert_eq!(task.status, TaskStatus::NeedsTriage);
+    let msgs = db.get_conversation_messages(&task.id).unwrap();
+    let texts: Vec<_> = msgs.iter().map(|m| m["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["first note", "second note"]);
+    assert_eq!(msgs[0]["author"].as_str().unwrap(), "josh");
+
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn task_edit_comment_rejects_blank_text_and_projects() {
+    let db_path = unique_db();
+    {
+        let db = seed(&db_path);
+        db.create_project("tr", "TR", "", None, "test").unwrap();
+    }
+    let out = cli()
+        .args(["todo", "tr", "a task", "-m", "body"])
+        .env("YOJANA_DB_PATH", &db_path)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+
+    for (id, text, expected) in [
+        ("tr/1", "  ", "comment is empty"),
+        ("tr", "a note", "applies to tasks only"),
+    ] {
+        let out = cli()
+            .args(["task-edit", id, "-c", text, "--status", "done"])
+            .env("YOJANA_DB_PATH", &db_path)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{id} -c {text:?} must fail");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(expected), "stderr: {stderr}");
+    }
+
+    let db = seed(&db_path);
+    let task = db.get_task("tr/1").unwrap().unwrap();
+    assert_eq!(task.status, TaskStatus::NeedsTriage, "no partial write");
+    assert!(db.get_conversation_messages(&task.id).unwrap().is_empty());
+
+    let _ = std::fs::remove_file(&db_path);
+}

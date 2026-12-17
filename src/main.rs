@@ -108,7 +108,7 @@ enum Command {
         #[arg(long)]
         parent: Option<String>,
     },
-    /// Edit a task's title, description, status, or category. Pass a bare project slug to edit the project instead.
+    /// Edit a task's title, description, status, or category, or append a comment. Pass a bare project slug to edit the project instead.
     #[command(name = "task-edit")]
     TaskEdit {
         /// Task identifier (slug/N or UUID), or bare project slug
@@ -116,7 +116,7 @@ enum Command {
         /// New title
         #[arg(long)]
         title: Option<String>,
-        /// New description (-m for short)
+        /// New description; replaces the existing one (use -c to append a comment)
         #[arg(short = 'm', long = "message")]
         description: Option<String>,
         /// New status (any valid status, no restrictions)
@@ -125,6 +125,9 @@ enum Command {
         /// New category (bug, enhancement, experiment). Use --category="" to clear.
         #[arg(long)]
         category: Option<String>,
+        /// Comment to append to the task; existing comments and description are kept
+        #[arg(short = 'c', long = "comment")]
+        comment: Option<String>,
     },
     /// Quickly capture a task in a project (status: needs-triage)
     Todo {
@@ -328,16 +331,28 @@ async fn main() -> anyhow::Result<()> {
             description,
             status,
             category,
+            comment,
         } => {
-            if title.is_none() && description.is_none() && status.is_none() && category.is_none() {
+            if title.is_none()
+                && description.is_none()
+                && status.is_none()
+                && category.is_none()
+                && comment.is_none()
+            {
                 anyhow::bail!(
-                    "nothing to update — pass at least one of --title, -m/--message, --status, --category"
+                    "nothing to update — pass at least one of --title, -m/--message, --status, --category, -c/--comment"
                 );
+            }
+            if comment.as_deref().is_some_and(|c| c.trim().is_empty()) {
+                anyhow::bail!("comment is empty");
+            }
+            let is_task_id = id.contains('/') || uuid::Uuid::try_parse(&id).is_ok();
+            if comment.is_some() && !is_task_id {
+                anyhow::bail!("-c/--comment applies to tasks only; '{id}' is a project slug");
             }
             let config = Config::from_env();
             let db = Db::open(&config).context("opening database")?;
 
-            let is_task_id = id.contains('/') || uuid::Uuid::try_parse(&id).is_ok();
             if is_task_id {
                 let task_status = status
                     .as_deref()
@@ -352,6 +367,9 @@ async fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 };
                 let updated = db.update_task(&id, updates, "josh")?;
+                if let Some(ref text) = comment {
+                    db.append_conversation_message(&updated.id, text, Some("josh"))?;
+                }
                 let human_id = format!("{}/{}", updated.project_slug, updated.sequence_number);
                 println!("{} updated", human_id);
             } else {

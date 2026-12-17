@@ -57,9 +57,11 @@ yojana todo chitta/research "test embedding compaction" -m "see notebook 2026-05
 git log -1 --pretty=%B | yojana todo yojana "follow up on last commit"
 ```
 
-### `yojana task-edit <slug/N> [--title T] [-m DESC] [--status S] [--category C]`
+### `yojana task-edit <slug/N> [--title T] [-m DESC] [--status S] [--category C] [-c COMMENT]`
 
-Edit a task's title, description, status, or category. At least one flag is required.
+Edit a task's title, description, status, or category, or append a comment. At least one flag is required.
+
+`-m` **replaces** the description. `-c`/`--comment` appends a comment and leaves the description alone; it works on tasks only, not projects.
 
 Status changes from the CLI bypass the state machine — any valid status can be set from any other valid status. This lets you skip straight to `done`, reopen from `wontfix` to `in-progress`, etc. The MCP path still enforces the normal transition rules.
 
@@ -69,6 +71,7 @@ Use `--category=""` to clear the category.
 yojana task-edit yojana/14 --title "revised title" -m "longer description here"
 yojana task-edit yojana/14 --status done
 yojana task-edit yojana/14 --status needs-triage --category bug
+yojana task-edit yojana/14 -c "also happens with nested slugs"
 ```
 
 ### `yojana done <slug/N> [--commit <sha>]`
