@@ -781,3 +781,46 @@ fn task_edit_on_project_applies_title_and_description() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn commenting_commands_leave_task_untouched_when_comments_unreadable() {
+    let db_path = unique_db();
+    let malformed = "[{\"text\":";
+    let human_id = {
+        let db = seed(&db_path);
+        db.create_project("uc", "UC", "", None, "test").unwrap();
+        let human_id = create_in_progress_task(&db, "uc", "a task");
+        let task = db.get_task(&human_id).unwrap().unwrap();
+        db.append_conversation_message(&task.id, "keep me", None)
+            .unwrap();
+        human_id
+    };
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute("UPDATE task_conversations SET messages = ?1", [malformed])
+        .unwrap();
+
+    for args in [
+        vec!["task-edit", &human_id, "-c", "note", "--title", "renamed"],
+        vec!["done", &human_id, "-m", "shipped"],
+        vec!["wontfix", &human_id, "--reason", "obsolete"],
+    ] {
+        let out = cli()
+            .args(&args)
+            .env("YOJANA_DB_PATH", &db_path)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} must fail");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("refusing to overwrite"), "stderr: {stderr}");
+    }
+
+    let stored: String = conn
+        .query_row("SELECT messages FROM task_conversations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, malformed);
+    let task = seed(&db_path).get_task(&human_id).unwrap().unwrap();
+    assert_eq!(task.title, "a task", "no partial write");
+    assert_eq!(task.status, TaskStatus::InProgress, "no partial write");
+
+    let _ = std::fs::remove_file(&db_path);
+}

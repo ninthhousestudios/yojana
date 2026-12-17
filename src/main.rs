@@ -357,6 +357,12 @@ async fn main() -> anyhow::Result<()> {
             let db = Db::open(&config).context("opening database")?;
 
             if is_task_id {
+                if comment.is_some() {
+                    let task = db
+                        .get_task(&id)?
+                        .ok_or_else(|| anyhow::anyhow!("task '{}' not found", id))?;
+                    db.ensure_conversation_appendable(&task.id)?;
+                }
                 let task_status = status
                     .as_deref()
                     .map(|s| s.parse::<TaskStatus>())
@@ -522,6 +528,10 @@ async fn main() -> anyhow::Result<()> {
                 message
             };
 
+            if message.is_some() {
+                db.ensure_conversation_appendable(&task.id)?;
+            }
+
             let context_refs = match commit {
                 Some(ref sha) => {
                     let mut refs = ContextRef::parse_array_strict(&task.context_refs)?;
@@ -567,6 +577,7 @@ async fn main() -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("task '{}' not found", id))?;
 
             let parsed = parse_wontfix_reason(&reason)?;
+            db.ensure_conversation_appendable(&task.id)?;
 
             // Validate superseding task before any mutations
             let superseding_task = if let WontfixReason::Superseded(ref target_ident) = parsed {

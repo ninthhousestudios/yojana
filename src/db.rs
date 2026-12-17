@@ -411,6 +411,16 @@ fn next_sequence_number(conn: &Connection, project_id: &Uuid) -> Result<i64, Yoj
     Ok(seq)
 }
 
+/// Parses stored comments for a read-modify-write. An unreadable column is an
+/// error: treating it as empty would overwrite every existing comment.
+fn parse_messages_strict(stored: &str) -> Result<Vec<serde_json::Value>, YojanaError> {
+    serde_json::from_str(stored).map_err(|e| {
+        YojanaError::InvalidInput(format!(
+            "stored comments are unreadable ({e}); refusing to overwrite them"
+        ))
+    })
+}
+
 fn resolve_task(conn: &Connection, identifier: &str) -> Result<TaskRow, YojanaError> {
     let row = match parse_task_identifier(identifier)? {
         TaskIdentifier::Uuid(id) => get_task_by_uuid(conn, &id)?,
@@ -1897,6 +1907,23 @@ impl Db {
 
     // --- Conversation methods ---
 
+    /// Fails if the task's stored comments are unreadable. Callers that change
+    /// the task before commenting check this first, so the later append cannot
+    /// reject and leave a half-applied command.
+    pub fn ensure_conversation_appendable(&self, task_id: &Uuid) -> Result<(), YojanaError> {
+        let conn = self.conn.lock();
+        let stored: Option<String> = conn
+            .prepare("SELECT messages FROM task_conversations WHERE task_id = ?1")?
+            .query_row(rusqlite::params![task_id.as_bytes().as_slice()], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        if let Some(json) = stored {
+            parse_messages_strict(&json)?;
+        }
+        Ok(())
+    }
+
     pub fn append_conversation_message(
         &self,
         task_id: &Uuid,
@@ -1920,13 +1947,7 @@ impl Db {
             .optional()?;
 
         if let Some((id_bytes, messages_json)) = existing {
-            let mut messages: Vec<serde_json::Value> = match serde_json::from_str(&messages_json) {
-                Ok(v) => v,
-                Err(e) => {
-                    tracing::warn!("corrupt JSON in conversation messages: {e}");
-                    Vec::new()
-                }
-            };
+            let mut messages = parse_messages_strict(&messages_json)?;
             messages.push(message.clone());
             let updated_json = serde_json::to_string(&messages)?;
             conn.execute(
@@ -2964,6 +2985,36 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0]["text"], "hello");
         assert_eq!(msgs[1]["text"], "world");
+    }
+
+    #[test]
+    fn append_refuses_to_clobber_unreadable_messages() {
+        let db = test_db();
+        db.create_project("proj", "Project", "", None, "test")
+            .unwrap();
+        let t = create_test_task(&db, "proj", "Task");
+        db.append_conversation_message(&t.id, "hello", None)
+            .unwrap();
+        db.ensure_conversation_appendable(&t.id).unwrap();
+
+        let malformed = r#"[{"text":"hello""#;
+        db.conn
+            .lock()
+            .execute("UPDATE task_conversations SET messages = ?1", [malformed])
+            .unwrap();
+
+        assert!(db.ensure_conversation_appendable(&t.id).is_err());
+        let err = db
+            .append_conversation_message(&t.id, "world", None)
+            .unwrap_err();
+        assert!(err.to_string().contains("refusing to overwrite"), "{err}");
+
+        let stored: String = db
+            .conn
+            .lock()
+            .query_row("SELECT messages FROM task_conversations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, malformed, "column must be untouched");
     }
 
     #[test]
