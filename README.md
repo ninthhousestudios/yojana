@@ -63,7 +63,7 @@ Edit a task's title, description, status, or category, or append a comment. At l
 
 `-m` **replaces** the description. `-c`/`--comment` appends a comment and leaves the description alone; it works on tasks only, not projects.
 
-Pass a bare project slug instead of `slug/N` to edit the project's title, description, or status. `--category` is tasks only.
+Pass a project slug (nested form included, e.g. `chitta/research`) instead of `slug/N` to edit the project's title, description, or status. `--category` is tasks only.
 
 Status changes from the CLI bypass the state machine — any valid status can be set from any other valid status. This lets you skip straight to `done`, reopen from `wontfix` to `in-progress`, etc. The MCP path still enforces the normal transition rules.
 

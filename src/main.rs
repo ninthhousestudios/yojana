@@ -346,7 +346,7 @@ async fn main() -> anyhow::Result<()> {
             if comment.as_deref().is_some_and(|c| c.trim().is_empty()) {
                 anyhow::bail!("comment is empty");
             }
-            let is_task_id = id.contains('/') || uuid::Uuid::try_parse(&id).is_ok();
+            let is_task_id = yojana::db::is_task_identifier(&id);
             if comment.is_some() && !is_task_id {
                 anyhow::bail!("-c/--comment applies to tasks only; '{id}' is a project slug");
             }

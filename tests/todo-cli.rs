@@ -824,3 +824,36 @@ fn commenting_commands_leave_task_untouched_when_comments_unreadable() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn task_edit_distinguishes_nested_project_from_nested_task() {
+    let db_path = unique_db();
+    let human_id = {
+        let db = seed(&db_path);
+        let parent = db.create_project("np", "NP", "", None, "test").unwrap();
+        db.create_project("np/sub", "Sub", "", Some(parent.id), "test")
+            .unwrap();
+        create_in_progress_task(&db, "np/sub", "a task")
+    };
+
+    for (id, title) in [("np/sub", "New project"), (human_id.as_str(), "New task")] {
+        let out = cli()
+            .args(["task-edit", id, "--title", title])
+            .env("YOJANA_DB_PATH", &db_path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let db = seed(&db_path);
+    let project = db.get_project(None, Some("np/sub")).unwrap().unwrap();
+    assert_eq!(project.title, "New project");
+    let task = db.get_task(&human_id).unwrap().unwrap();
+    assert_eq!(task.title, "New task");
+
+    let _ = std::fs::remove_file(&db_path);
+}

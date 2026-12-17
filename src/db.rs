@@ -388,6 +388,12 @@ fn get_task_by_slug_seq(
     Ok(row)
 }
 
+/// Whether `s` names a task (UUID or `slug/N`) rather than a project. Nested
+/// project slugs also contain `/`, so only a numeric last segment counts.
+pub fn is_task_identifier(s: &str) -> bool {
+    parse_task_identifier(s).is_ok()
+}
+
 fn parse_task_identifier(s: &str) -> Result<TaskIdentifier, YojanaError> {
     if let Ok(uuid) = Uuid::parse_str(s) {
         return Ok(TaskIdentifier::Uuid(uuid));
