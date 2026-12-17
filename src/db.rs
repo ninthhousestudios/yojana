@@ -1978,6 +1978,8 @@ impl Db {
         Ok(message)
     }
 
+    /// Stored comments, oldest first. An unreadable column yields a single
+    /// [`unreadable_marker`](crate::acceptance::unreadable_marker) element.
     pub fn get_conversation_messages(
         &self,
         task_id: &Uuid,
@@ -1994,8 +1996,8 @@ impl Db {
             Some(json) => match serde_json::from_str(&json) {
                 Ok(v) => Ok(v),
                 Err(e) => {
-                    tracing::warn!("corrupt JSON in conversation messages: {e}");
-                    Ok(Vec::new())
+                    tracing::warn!("unreadable conversation messages for {task_id}: {e}");
+                    Ok(vec![crate::acceptance::unreadable_marker(&e, &json)])
                 }
             },
             None => Ok(Vec::new()),
@@ -3021,6 +3023,11 @@ mod tests {
             .query_row("SELECT messages FROM task_conversations", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stored, malformed, "column must be untouched");
+
+        let msgs = db.get_conversation_messages(&t.id).unwrap();
+        assert_eq!(msgs.len(), 1, "unreadable must not read as no comments");
+        assert!(msgs[0][crate::acceptance::UNREADABLE_KEY].is_string());
+        assert_eq!(msgs[0]["raw"], malformed);
     }
 
     #[test]

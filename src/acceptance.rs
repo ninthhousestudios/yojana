@@ -51,9 +51,18 @@ pub fn parse_stored(json: &str) -> Result<Vec<AcceptanceCriterion>, serde_json::
     Ok(items.into_iter().map(Into::into).collect())
 }
 
-/// Key carrying the parse error on the marker element emitted by
-/// [`parse_stored_values`]. Part of the MCP output contract.
+/// Key carrying the parse error on the element built by
+/// [`unreadable_marker`]. Part of the MCP output contract.
 pub const UNREADABLE_KEY: &str = "_unreadable";
+
+/// Stands in for a stored JSON column that failed to parse, so readers never
+/// mistake unreadable data for absent data.
+pub fn unreadable_marker(error: &serde_json::Error, raw: &str) -> serde_json::Value {
+    serde_json::json!({
+        UNREADABLE_KEY: error.to_string(),
+        "raw": raw,
+    })
+}
 
 /// Parse a stored `acceptance_criteria` column into JSON output values.
 ///
@@ -69,10 +78,7 @@ pub fn parse_stored_values(json: &str) -> Vec<serde_json::Value> {
             .collect(),
         Err(e) => {
             tracing::warn!("unreadable acceptance_criteria: {e}");
-            vec![serde_json::json!({
-                UNREADABLE_KEY: e.to_string(),
-                "raw": json,
-            })]
+            vec![unreadable_marker(&e, json)]
         }
     }
 }

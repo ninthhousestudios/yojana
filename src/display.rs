@@ -308,6 +308,11 @@ pub fn format_task_detail(
     if !messages.is_empty() {
         out.push_str("\nComments:\n");
         for m in messages {
+            if let Some(err) = m.get(acceptance::UNREADABLE_KEY).and_then(|v| v.as_str()) {
+                let raw = m.get("raw").and_then(|v| v.as_str()).unwrap_or("");
+                out.push_str(&format!("  <unreadable: {err}>\n  raw: {raw}\n"));
+                continue;
+            }
             let author = m.get("author").and_then(|v| v.as_str()).unwrap_or("?");
             let text = m.get("text").and_then(|v| v.as_str()).unwrap_or("");
             let ts = m.get("ts").and_then(|v| v.as_i64()).map(format_ts);
@@ -615,6 +620,18 @@ mod tests {
         assert!(
             out.contains("Acceptance Criteria:") && out.contains("<unreadable:"),
             "unparseable criteria must not present as absence, got:\n{out}"
+        );
+    }
+
+    #[test]
+    fn task_detail_marks_unreadable_comments_instead_of_hiding_them() {
+        let raw = r#"[{"text":"#;
+        let err = serde_json::from_str::<serde_json::Value>(raw).unwrap_err();
+        let marker = acceptance::unreadable_marker(&err, raw);
+        let out = format_task_detail(&sample_task(), &[], &[marker], None);
+        assert!(
+            out.contains("Comments:\n  <unreadable:") && out.contains(raw),
+            "got:\n{out}"
         );
     }
 
