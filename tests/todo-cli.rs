@@ -745,3 +745,39 @@ fn task_edit_comment_rejects_blank_text_and_projects() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn task_edit_on_project_applies_title_and_description() {
+    let db_path = unique_db();
+    {
+        let db = seed(&db_path);
+        db.create_project("pe", "Old", "old body", None, "test")
+            .unwrap();
+    }
+    let run = |args: &[&str]| {
+        cli()
+            .args(args)
+            .env("YOJANA_DB_PATH", &db_path)
+            .output()
+            .unwrap()
+    };
+
+    let out = run(&["task-edit", "pe", "--title", "New", "-m", "new body"]);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let out = run(&["task-edit", "pe", "--category", "bug", "--title", "Nope"]);
+    assert!(!out.status.success(), "--category on a project must fail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("applies to tasks only"), "stderr: {stderr}");
+
+    let db = seed(&db_path);
+    let project = db.get_project(None, Some("pe")).unwrap().unwrap();
+    assert_eq!(project.title, "New");
+    assert_eq!(project.description, "new body");
+
+    let _ = std::fs::remove_file(&db_path);
+}

@@ -350,6 +350,9 @@ async fn main() -> anyhow::Result<()> {
             if comment.is_some() && !is_task_id {
                 anyhow::bail!("-c/--comment applies to tasks only; '{id}' is a project slug");
             }
+            if category.is_some() && !is_task_id {
+                anyhow::bail!("--category applies to tasks only; '{id}' is a project slug");
+            }
             let config = Config::from_env();
             let db = Db::open(&config).context("opening database")?;
 
@@ -374,8 +377,9 @@ async fn main() -> anyhow::Result<()> {
                 println!("{} updated", human_id);
             } else {
                 let updates = ProjectUpdates {
+                    title,
+                    description,
                     status,
-                    ..Default::default()
                 };
                 let updated = db.update_project(None, Some(&id), updates, "josh")?;
                 println!("{} updated", updated.slug);
